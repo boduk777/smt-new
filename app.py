@@ -1,464 +1,812 @@
-import os
-import shutil
-import random
+
 import streamlit as st
 import chess
-import chess.svg
 import chess.engine
-import base64
+import shutil
+import os
 
-# ---------------------------------------------------------
-# PAGE CONFIG & STYLING
-# ---------------------------------------------------------
 st.set_page_config(
-    page_title="Anime Chess vs. Stockfish 3400",
-    page_icon="⚔️",
-    layout="wide",
+    page_title="Anime Chess: Power Arena",
+    page_icon="⚡",
+    layout="wide"
 )
 
+# ---------- DESIGN ----------
 st.markdown("""
 <style>
-    .stApp {
-        background-color: #0e1117;
-        color: #fafafa;
-    }
-    .ult-card {
-        background: linear-gradient(135deg, #1e1b4b 0%, #311042 100%);
-        border: 1px solid #8b5cf6;
-        border-radius: 10px;
-        padding: 15px;
-        margin-bottom: 10px;
-    }
-    .boss-card {
-        background: linear-gradient(135deg, #2a0808 0%, #1a1a1a 100%);
-        border: 1px solid #ef4444;
-        border-radius: 10px;
-        padding: 15px;
-    }
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&display=swap');
+
+.stApp {
+    background: radial-gradient(circle at 50% 0%, #31245c, #17152b 42%, #0b0b16);
+    color: white;
+}
+h1,h2,h3 {font-family:Orbitron,sans-serif!important}
+h1 {color:#f4d8ff!important;text-shadow:0 0 18px #a855f7}
+
+div[data-testid="stButton"] button {
+    border:1px solid #6d5aa5;
+    border-radius:10px;
+    background:#28213f;
+    color:white;
+    font-weight:800;
+    min-height:42px;
+}
+div[data-testid="stButton"] button:hover {
+    border-color:#f0abfc;
+    background:#49316b;
+    color:white;
+}
+.hero {
+    background:linear-gradient(110deg,#3b2468,#202c56,#5a255f);
+    border:1px solid #a78bfa;
+    border-radius:18px;
+    padding:20px 24px;
+    margin-bottom:16px;
+    box-shadow:0 10px 35px #0008;
+}
+.hero h1 {margin:0;font-size:clamp(25px,4vw,42px)}
+.hero p {color:#eadcff}
+.panel {
+    background:#19172b;
+    border:1px solid #4d426f;
+    border-radius:15px;
+    padding:15px;
+    margin-bottom:12px;
+}
+@keyframes burst {
+    0% {transform:scale(.75);opacity:0;filter:brightness(2)}
+    35% {transform:scale(1.05);opacity:1;filter:brightness(1.8)}
+    100% {transform:scale(1);opacity:1;filter:brightness(1)}
+}
+.power-burst {
+    margin:12px 0;
+    padding:18px;
+    text-align:center;
+    border-radius:14px;
+    border:2px solid #c084fc;
+    background:linear-gradient(100deg,#111a45,#592b78,#182d60);
+    color:white;
+    font-family:Orbitron,sans-serif;
+    font-size:clamp(16px,2.4vw,25px);
+    text-shadow:0 0 16px #c084fc;
+    box-shadow:0 0 30px #9333ea88;
+    animation:burst 1.8s ease-out both;
+}
+div[data-testid="stMetric"] {
+    background:#211c36;
+    border:1px solid #4c3b70;
+    padding:10px;
+    border-radius:12px;
+}
 </style>
+
+<div class="hero">
+<h1>⚡ ANIME CHESS: POWER ARENA ⚡</h1>
+<p>Choose your anime champion. Build your opponent. Change the rules of the battlefield.</p>
+</div>
 """, unsafe_allow_html=True)
 
-# ---------------------------------------------------------
-# ANIME ROSTER DEFINITIONS
-# ---------------------------------------------------------
-ANIME_CHARACTERS = {
-    "Satoru Gojo (JJK)": {
-        "piece_type": chess.QUEEN,
-        "piece_name": "Queen",
-        "ability_name": "🟣 Hollow Purple (虚式「茈」)",
-        "description": "Fires an imaginary mass beam straight up Gojo's current file (column), obliterating ALL Black pieces (except the King) in that file!",
-        "cooldown": 4,
-        "color": "#a855f7",
-    },
-    "Naruto Uzumaki": {
-        "piece_type": chess.KNIGHT,
-        "piece_name": "Knight",
-        "ability_name": "🍥 Shadow Clone Jutsu (影分身の術)",
-        "description": "Summons up to 2 loyal White Pawns on empty squares adjacent to Naruto.",
-        "cooldown": 3,
-        "color": "#f97316",
-    },
-    "Levi Ackerman (AoT)": {
-        "piece_type": chess.ROOK,
-        "piece_name": "Rook",
-        "ability_name": "⚔️ Beyblade Spin Slash",
-        "description": "Slashes all 8 squares immediately surrounding Levi, destroying every enemy piece adjacent to him (except the King).",
-        "cooldown": 4,
-        "color": "#10b981",
-    },
-    "Goku (Ultra Instinct)": {
-        "piece_type": chess.BISHOP,
-        "piece_name": "Bishop",
-        "ability_name": "⚡ Instant Transmission",
-        "description": "Teleports Goku to ANY empty square on the entire board without using your normal turn.",
-        "cooldown": 3,
-        "color": "#38bdf8",
-    },
-    "Sung Jin-Woo (Solo Leveling)": {
-        "piece_type": chess.KING,
-        "piece_name": "King",
-        "ability_name": "🌑 Arise (Shadow Extraction)",
-        "description": "Resurrects the strongest Black piece you have captured so far as a loyal White piece on an empty square near your King!",
-        "cooldown": 5,
-        "color": "#6366f1",
-    },
-    "Megumin (KonoSuba)": {
-        "piece_type": chess.PAWN,
-        "piece_name": "Pawn",
-        "ability_name": "💥 EXPLOSION!!",
-        "description": "Detonates a 3x3 blast on the enemy's side of the board (ranks 5-8), destroying all Black pieces in the radius (except King). Megumin falls asleep (stunned for 1 turn).",
-        "cooldown": 5,
-        "color": "#ef4444",
-    }
+
+# ---------- CHARACTERS ----------
+CHARACTERS = {
+    "Gojo Satoru": (
+        "🔵", "HOLLOW PURPLE",
+        "Erase every opposing piece on a selected file."
+    ),
+    "Ryomen Sukuna": (
+        "👹", "DISMANTLE",
+        "Attack opposing pieces along a diagonal."
+    ),
+    "Naruto Uzumaki": (
+        "🍥", "SHADOW CLONE",
+        "Get one bonus move."
+    ),
+    "Monkey D. Luffy": (
+        "🏴‍☠️", "GUM-GUM ROCKET",
+        "Remove one opposing piece."
+    ),
+    "Ichigo Kurosaki": (
+        "⚔️", "GETSUGA TENSHO",
+        "Erase every opposing piece on a selected rank."
+    ),
+    "Sasuke Uchiha": (
+        "⚡", "AMATERASU",
+        "Remove the first opposing piece on a selected file."
+    ),
+    "Tanjiro Kamado": (
+        "🌊", "WATER BREATHING",
+        "Remove an opposing piece near your king."
+    )
 }
 
-# ---------------------------------------------------------
-# ENGINE DISCOVERY
-# ---------------------------------------------------------
-def find_stockfish_path():
-    # Common Linux/Streamlit Cloud paths + local fallbacks
-    possible_paths = [
-        shutil.which("stockfish"),
-        "/usr/games/stockfish",
-        "/usr/bin/stockfish",
-        "/usr/local/bin/stockfish",
-        "stockfish.exe",
-    ]
-    for path in possible_paths:
-        if path and os.path.exists(path):
-            return path
-    return None
+PIECES = {
+    chess.KING: "♔",
+    chess.QUEEN: "♕",
+    chess.ROOK: "♖",
+    chess.BISHOP: "♗",
+    chess.KNIGHT: "♘",
+    chess.PAWN: "♙"
+}
 
-# ---------------------------------------------------------
-# INITIALIZE SESSION STATE
-# ---------------------------------------------------------
-if "board" not in st.session_state:
-    st.session_state.board = chess.Board()
-if "selected_chars" not in st.session_state:
-    st.session_state.selected_chars = ["Satoru Gojo (JJK)", "Levi Ackerman (AoT)", "Naruto Uzumaki"]
-if "cooldowns" not in st.session_state:
-    st.session_state.cooldowns = {char: 0 for char in ANIME_CHARACTERS}
-if "captured_by_white" not in st.session_state:
-    st.session_state.captured_by_white = []
-if "battle_log" not in st.session_state:
-    st.session_state.battle_log = ["⚔️ Match initialized! Stockfish 3400 awaits."]
-if "last_move" not in st.session_state:
-    st.session_state.last_move = None
-if "custom_sf_path" not in st.session_state:
-    st.session_state.custom_sf_path = find_stockfish_path() or ""
+BLACK_PIECES = {
+    chess.KING: "♚",
+    chess.QUEEN: "♛",
+    chess.ROOK: "♜",
+    chess.BISHOP: "♝",
+    chess.KNIGHT: "♞",
+    chess.PAWN: "♟"
+}
 
-# ---------------------------------------------------------
-# HELPER FUNCTIONS
-# ---------------------------------------------------------
-def log_event(msg):
-    st.session_state.battle_log.insert(0, msg)
+NAMES = {
+    chess.PAWN: "Pawn",
+    chess.KNIGHT: "Knight",
+    chess.BISHOP: "Bishop",
+    chess.ROOK: "Rook",
+    chess.QUEEN: "Queen",
+    chess.KING: "King"
+}
 
-def build_custom_board(black_config):
+
+# ---------- CHESS SETUP ----------
+def make_starting_board(enemy_piece_count):
     board = chess.Board()
-    # Keep White standard
-    # Rebuild Black's side based on user editor
-    for sq in chess.SQUARES:
-        if chess.square_rank(sq) in [6, 7]:
-            board.remove_piece_at(sq)
 
-    # Always keep Black King on e8 so Stockfish & game logic remain valid
-    board.set_piece_at(chess.E8, chess.Piece(chess.KING, chess.BLACK))
-
-    piece_placements = [
-        ("Queen", chess.QUEEN, [chess.D8]),
-        ("Rooks", chess.ROOK, [chess.A8, chess.H8]),
-        ("Bishops", chess.BISHOP, [chess.C8, chess.F8]),
-        ("Knights", chess.KNIGHT, [chess.B8, chess.G8]),
-        ("Pawns", chess.PAWN, [chess.A7, chess.B7, chess.C7, chess.D7, chess.E7, chess.F7, chess.G7, chess.H7]),
+    black_order = [
+        chess.D8, chess.A8, chess.H8,
+        chess.C8, chess.F8, chess.B8,
+        chess.G8, chess.E7, chess.D7,
+        chess.A7, chess.H7, chess.B7,
+        chess.C7, chess.F7, chess.G7
     ]
 
-    for label, p_type, squares in piece_placements:
-        count = black_config[label]
-        for sq in squares[:count]:
-            board.set_piece_at(sq, chess.Piece(p_type, chess.BLACK))
+    keep = set(black_order[:max(0, enemy_piece_count - 1)])
 
-    board.clear_stack()
+    for square in black_order:
+        if square not in keep:
+            board.remove_piece_at(square)
+
     return board
 
-def get_stockfish_move(board, skill_level, think_time):
-    sf_path = st.session_state.custom_sf_path
-    if not sf_path or not os.path.exists(sf_path):
-        # Fallback if binary isn't found locally
-        legal = list(board.legal_moves)
-        return random.choice(legal) if legal else None
+
+def engine_path():
+    env = os.environ.get("STOCKFISH_PATH")
+
+    if env and os.path.isfile(env):
+        return env
+
+    return shutil.which("stockfish") or shutil.which("stockfish.exe")
+
+
+def get_engine():
+    if "engine" not in st.session_state or st.session_state.engine is None:
+        path = engine_path()
+
+        if not path:
+            return None
+
+        st.session_state.engine = chess.engine.SimpleEngine.popen_uci(path)
+
+        try:
+            st.session_state.engine.configure({
+                "Threads": 2,
+                "Hash": 256
+            })
+        except Exception:
+            pass
+
+    return st.session_state.engine
+
+
+# ---------- NEW GAME ----------
+def new_game(character, count):
+    st.session_state.board = make_starting_board(count)
+    st.session_state.character = character
+    st.session_state.enemy_count = count
+    st.session_state.power_used = False
+    st.session_state.selected_square = None
+    st.session_state.log = []
+    st.session_state.message = "Your turn!"
+    st.session_state.shadow_clone = False
+    st.session_state.last_power = ""
+
+
+if "board" not in st.session_state:
+    new_game("Gojo Satoru", 16)
+
+if "engine" not in st.session_state:
+    st.session_state.engine = None
+
+
+# ---------- STOCKFISH ----------
+def stockfish_turn():
+    board = st.session_state.board
+
+    if board.is_game_over():
+        return
+
+    engine = get_engine()
+
+    if engine is None:
+        st.session_state.message = (
+            "Stockfish not found. Check packages.txt."
+        )
+        return
 
     try:
-        with chess.engine.SimpleEngine.popen_uci(sf_path) as engine:
-            engine.configure({"Skill Level": skill_level})
-            # Because anime powers can create asymmetric boards, sanitize castling rights
-            board.castling_rights = board.clean_castling_rights()
-            result = engine.play(board, chess.engine.Limit(time=think_time))
-            return result.move
-    except Exception as e:
-        log_event(f"⚠️ Stockfish adapted to anime distortion ({e}). Using tactical fallback.")
-        legal = list(board.legal_moves)
-        return random.choice(legal) if legal else None
-
-def trigger_anime_ability(char_name, target_sq=None):
-    board = st.session_state.board
-    data = ANIME_CHARACTERS[char_name]
-    p_type = data["piece_type"]
-
-    # Find White's piece corresponding to this character
-    my_squares = list(board.pieces(p_type, chess.WHITE))
-    if not my_squares:
-        st.warning(f"{char_name}'s piece ({data['piece_name']}) has already fallen!")
-        return False
-
-    origin_sq = my_squares[0]
-    destroyed = 0
-
-    if char_name == "Satoru Gojo (JJK)":
-        file_idx = chess.square_file(origin_sq)
-        for rank in range(8):
-            sq = chess.square(file_idx, rank)
-            piece = board.piece_at(sq)
-            if piece and piece.color == chess.BLACK and piece.piece_type != chess.KING:
-                st.session_state.captured_by_white.append(piece.piece_type)
-                board.remove_piece_at(sq)
-                destroyed += 1
-        log_event(f"🟣 GOJO USED HOLLOW PURPLE on file {chess.FILE_NAMES[file_idx].upper()}! Obliterated {destroyed} enemy pieces!")
-
-    elif char_name == "Naruto Uzumaki":
-        file_idx = chess.square_file(origin_sq)
-        rank_idx = chess.square_rank(origin_sq)
-        spawned = 0
-        for df in [-1, 0, 1]:
-            for dr in [-1, 0, 1]:
-                if spawned >= 2:
-                    break
-                nf, nr = file_idx + df, rank_idx + dr
-                if 0 <= nf < 8 and 0 <= nr < 8:
-                    nsq = chess.square(nf, nr)
-                    if board.piece_at(nsq) is None:
-                        board.set_piece_at(nsq, chess.Piece(chess.PAWN, chess.WHITE))
-                        spawned += 1
-        log_event(f"🍥 NARUTO USED SHADOW CLONE JUTSU! Summoned {spawned} Shadow Clone Pawns!")
-
-    elif char_name == "Levi Ackerman (AoT)":
-        file_idx = chess.square_file(origin_sq)
-        rank_idx = chess.square_rank(origin_sq)
-        for df in [-1, 0, 1]:
-            for dr in [-1, 0, 1]:
-                if df == 0 and dr == 0:
-                    continue
-                nf, nr = file_idx + df, rank_idx + dr
-                if 0 <= nf < 8 and 0 <= nr < 8:
-                    nsq = chess.square(nf, nr)
-                    piece = board.piece_at(nsq)
-                    if piece and piece.color == chess.BLACK and piece.piece_type != chess.KING:
-                        st.session_state.captured_by_white.append(piece.piece_type)
-                        board.remove_piece_at(nsq)
-                        destroyed += 1
-        log_event(f"⚔️ LEVI SPIN-SLASHED surrounding squares! Eliminated {destroyed} enemies!")
-
-    elif char_name == "Goku (Ultra Instinct)":
-        if target_sq is None or board.piece_at(target_sq) is not None:
-            st.warning("Select an empty destination square for Instant Transmission!")
-            return False
-        board.remove_piece_at(origin_sq)
-        board.set_piece_at(target_sq, chess.Piece(chess.BISHOP, chess.WHITE))
-        log_event(f"⚡ GOKU used Instant Transmission to {chess.square_name(target_sq)}!")
-
-    elif char_name == "Sung Jin-Woo (Solo Leveling)":
-        if not st.session_state.captured_by_white:
-            st.warning("No fallen enemies to extract yet! Capture a piece first.")
-            return False
-        strongest = max(st.session_state.captured_by_white)
-        empty_sqs = [sq for sq in chess.SQUARES if board.piece_at(sq) is None and chess.square_rank(sq) <= 3]
-        if not empty_sqs:
-            st.warning("No empty squares on your half of the board!")
-            return False
-        spawn_sq = random.choice(empty_sqs)
-        st.session_state.captured_by_white.remove(strongest)
-        board.set_piece_at(spawn_sq, chess.Piece(strongest, chess.WHITE))
-        p_symbol = chess.piece_name(strongest).capitalize()
-        log_event(f"🌑 SUNG JIN-WOO COMMANDED 'ARISE'! Resurrected a Shadow {p_symbol} on {chess.square_name(spawn_sq)}!")
-
-    elif char_name == "Megumin (KonoSuba)":
-        if target_sq is None:
-            st.warning("Select a target center square for Explosion!")
-            return False
-        tf, tr = chess.square_file(target_sq), chess.square_rank(target_sq)
-        for df in [-1, 0, 1]:
-            for dr in [-1, 0, 1]:
-                nf, nr = tf + df, tr + dr
-                if 0 <= nf < 8 and 0 <= nr < 8:
-                    nsq = chess.square(nf, nr)
-                    piece = board.piece_at(nsq)
-                    if piece and piece.color == chess.BLACK and piece.piece_type != chess.KING:
-                        st.session_state.captured_by_white.append(piece.piece_type)
-                        board.remove_piece_at(nsq)
-                        destroyed += 1
-        log_event(f"💥 MEGUMIN CAST EXPLOSION on {chess.square_name(target_sq)}! Vaporized {destroyed} enemy pieces!")
-
-    st.session_state.cooldowns[char_name] = data["cooldown"]
-    return True
-
-def render_board_svg(board):
-    svg = chess.svg.board(
-        board=board,
-        lastmove=st.session_state.last_move,
-        size=520,
-        colors={
-            "square light": "#e2e8f0",
-            "square dark": "#475569",
-            "margin": "#0f172a",
-            "coord": "#94a3b8",
-        }
-    )
-    b64 = base64.b64encode(svg.encode("utf-8")).decode("utf-8")
-    return f'<img src="data:image/svg+xml;base64,{b64}" style="max-width:100%; border-radius:8px; border: 2px solid #334155;"/>'
-
-# ---------------------------------------------------------
-# SIDEBAR: BOSS & ANIME SQUAD CUSTOMIZER
-# ---------------------------------------------------------
-with st.sidebar:
-    st.title("⚙️ Match Customizer")
-
-    st.subheader("1. Select Your Anime Squad")
-    selected = st.multiselect(
-        "Choose up to 4 Anime Heroes:",
-        options=list(ANIME_CHARACTERS.keys()),
-        default=st.session_state.selected_chars,
-        max_selections=4,
-    )
-    st.session_state.selected_chars = selected
-
-    st.divider()
-    st.subheader("2. Stockfish Boss Editor")
-    boss_elo_label = st.select_slider(
-        "Stockfish Power Level",
-        options=["Level 5 (1500)", "Level 10 (2200)", "Level 15 (2800)", "Level 20 ANIME BOSS (3400+)"],
-        value="Level 20 ANIME BOSS (3400+)"
-    )
-    skill_map = {
-        "Level 5 (1500)": 5,
-        "Level 10 (2200)": 10,
-        "Level 15 (2800)": 15,
-        "Level 20 ANIME BOSS (3400+)": 20,
-    }
-    sf_skill = skill_map[boss_elo_label]
-    think_time = st.slider("Stockfish Think Time (sec)", 0.1, 2.0, 0.4, 0.1)
-
-    st.markdown("**Edit Stockfish's Army:**")
-    col_a, col_b = st.columns(2)
-    with col_a:
-        sf_queens = st.number_input("Black Queens", 0, 1, 1)
-        sf_rooks = st.number_input("Black Rooks", 0, 2, 2)
-        sf_bishops = st.number_input("Black Bishops", 0, 2, 2)
-    with col_b:
-        sf_knights = st.number_input("Black Knights", 0, 2, 2)
-        sf_pawns = st.number_input("Black Pawns", 0, 8, 8)
-
-    if st.button("🔥 Start / Reset Match with Settings", use_container_width=True, type="primary"):
-        black_cfg = {
-            "Queen": sf_queens,
-            "Rooks": sf_rooks,
-            "Bishops": sf_bishops,
-            "Knights": sf_knights,
-            "Pawns": sf_pawns,
-        }
-        st.session_state.board = build_custom_board(black_cfg)
-        st.session_state.cooldowns = {char: 0 for char in ANIME_CHARACTERS}
-        st.session_state.captured_by_white = []
-        st.session_state.last_move = None
-        st.session_state.battle_log = [f"🔥 New Battle started against {boss_elo_label}!"]
-        st.rerun()
-
-    with st.expander("🔧 Engine Status"):
-        detected = find_stockfish_path()
-        if detected:
-            st.success(f"Stockfish detected: `{detected}`")
-        else:
-            st.warning("Stockfish binary not found automatically. Using built-in tactical fallback unless path is provided below.")
-            st.session_state.custom_sf_path = st.text_input("Custom Stockfish Path", value=st.session_state.custom_sf_path)
-
-# ---------------------------------------------------------
-# MAIN ARENA LAYOUT
-# ---------------------------------------------------------
-st.title("⚔️ ANIME CHESS vs. STOCKFISH 20 (3400 ELO)")
-
-board = st.session_state.board
-
-# Check Game Over
-if board.is_checkmate():
-    winner = "YOU (ANIME SQUAD)" if board.turn == chess.BLACK else "STOCKFISH 3400"
-    st.balloons()
-    st.success(f"🏆 CHECKMATE! Winner: **{winner}**!")
-elif board.is_stalemate() or board.is_insufficient_material():
-    st.info("🤝 Draw! Neither side can force checkmate.")
-
-col_board, col_powers = st.columns([1.15, 1])
-
-# LEFT COLUMN: CHESSBOARD & MOVE EXECUTION
-with col_board:
-    st.markdown(render_board_svg(board), unsafe_allow_html=True)
-
-    st.markdown("### 🎯 Make Your Move")
-    if board.turn == chess.WHITE and not board.is_game_over():
-        legal_moves = list(board.legal_moves)
-        # Format moves nicely (e.g., "Qd1 -> h5 (Qh5)")
-        move_options = {f"{board.san(m)}  ({chess.square_name(m.from_square)} → {chess.square_name(m.to_square)})": m for m in legal_moves}
-
-        m_col1, m_col2 = st.columns([3, 1])
-        with m_col1:
-            chosen_label = st.selectbox("Choose Legal Move:", options=list(move_options.keys()), label_visibility="collapsed")
-        with m_col2:
-            play_clicked = st.button("Play Move", use_container_width=True, type="primary")
-
-        if play_clicked and chosen_label:
-            move = move_options[chosen_label]
-            if board.is_capture(move):
-                cap_piece = board.piece_at(move.to_square)
-                if cap_piece:
-                    st.session_state.captured_by_white.append(cap_piece.piece_type)
-
-            board.push(move)
-            st.session_state.last_move = move
-            log_event(f"⬜ You played **{chosen_label.split()[0]}**")
-
-            # Tick down cooldowns
-            for c in st.session_state.cooldowns:
-                if st.session_state.cooldowns[c] > 0:
-                    st.session_state.cooldowns[c] -= 1
-
-            # Stockfish responds immediately if game isn't over
-            if not board.is_game_over():
-                with st.spinner("Stockfish 3400 is calculating..."):
-                    sf_move = get_stockfish_move(board, sf_skill, think_time)
-                    if sf_move:
-                        sf_san = board.san(sf_move)
-                        board.push(sf_move)
-                        st.session_state.last_move = sf_move
-                        log_event(f"⬛ Stockfish 3400 played **{sf_san}**")
-            st.rerun()
-
-# RIGHT COLUMN: ANIME ULTIMATE ABILITIES & BATTLE LOG
-with col_powers:
-    st.markdown("### ⚡ Anime Ultimate Abilities")
-    if not st.session_state.selected_chars:
-        st.info("Select Anime Characters in the left sidebar to unlock their powers!")
-
-    for char in st.session_state.selected_chars:
-        info = ANIME_CHARACTERS[char]
-        cd = st.session_state.cooldowns[char]
-        has_piece = len(board.pieces(info["piece_type"], chess.WHITE)) > 0
-
-        st.markdown(f"""
-        <div class="ult-card" style="border-color: {info['color']};">
-            <strong>{char}</strong> — <em>Bound to your {info['piece_name']}</em><br/>
-            <span style="color:{info['color']}; font-weight:bold;">{info['ability_name']}</span><br/>
-            <small>{info['description']}</small>
-        </div>
-        """, unsafe_allow_html=True)
-
-        target_sq = None
-        if char in ["Goku (Ultra Instinct)", "Megumin (KonoSuba)"]:
-            sq_name = st.selectbox(
-                f"Target Square for {char.split()[0]}:",
-                options=chess.SQUARE_NAMES,
-                index=36,
-                key=f"target_{char}"
-            )
-            target_sq = chess.parse_square(sq_name)
-
-        btn_label = (
-            f"💀 {info['piece_name']} Defeated" if not has_piece
-            else f"⏳ Cooldown: {cd} turns" if cd > 0
-            else f"🔥 ACTIVATE {info['ability_name'].split('(')[0].strip()}"
+        result = engine.play(
+            board,
+            chess.engine.Limit(time=1.5)
         )
 
-        if st.button(btn_label, key=f"btn_{char}", disabled=(not has_piece or cd > 0 or board.is_game_over()), use_container_width=True):
-            if trigger_anime_ability(char, target_sq):
-                st.rerun()
+        board.push(result.move)
+
+        st.session_state.log.append(
+            "Stockfish: " + result.move.uci()
+        )
+
+        st.session_state.message = "Stockfish played. Your turn!"
+
+    except Exception as error:
+        st.session_state.message = str(error)
+
+
+# ---------- PLAYER MOVE ----------
+def finish_player_turn(move):
+    board = st.session_state.board
+
+    if move not in board.legal_moves:
+        st.session_state.message = "Illegal move."
+        return
+
+    board.push(move)
+
+    st.session_state.log.append(
+        "You: " + move.uci()
+    )
+
+    st.session_state.selected_square = None
+
+    if board.is_game_over():
+        return
+
+    if st.session_state.shadow_clone:
+        st.session_state.shadow_clone = False
+        board.turn = chess.WHITE
+        st.session_state.message = (
+            "SHADOW CLONE! You have another move!"
+        )
+        return
+
+    stockfish_turn()
+
+
+# ---------- ANIME POWERS ----------
+def use_power(target=None, axis=None, direction=None):
+    board = st.session_state.board
+    character = st.session_state.character
+    removed = []
+
+    if character == "Gojo Satoru":
+
+        file_index = ord(axis) - ord("a")
+
+        removed = [
+            sq for sq, p in board.piece_map().items()
+            if p.color == chess.BLACK
+            and p.piece_type != chess.KING
+            and chess.square_file(sq) == file_index
+        ]
+
+    elif character == "Ichigo Kurosaki":
+
+        rank_index = int(axis) - 1
+
+        removed = [
+            sq for sq, p in board.piece_map().items()
+            if p.color == chess.BLACK
+            and p.piece_type != chess.KING
+            and chess.square_rank(sq) == rank_index
+        ]
+
+    elif character == "Sasuke Uchiha":
+
+        file_index = ord(axis) - ord("a")
+
+        candidates = [
+            sq for sq, p in board.piece_map().items()
+            if p.color == chess.BLACK
+            and p.piece_type != chess.KING
+            and chess.square_file(sq) == file_index
+        ]
+
+        if candidates:
+            removed = [
+                max(candidates, key=chess.square_rank)
+            ]
+
+    elif character in (
+        "Monkey D. Luffy",
+        "Tanjiro Kamado"
+    ):
+        removed = [target]
+
+    elif character == "Ryomen Sukuna":
+
+        f0 = chess.square_file(target)
+        r0 = chess.square_rank(target)
+
+        df, dr = direction
+
+        f = f0 + df
+        r = r0 + dr
+
+        while 0 <= f < 8 and 0 <= r < 8:
+
+            sq = chess.square(f, r)
+            p = board.piece_at(sq)
+
+            if (
+                p
+                and p.color == chess.BLACK
+                and p.piece_type != chess.KING
+            ):
+                removed.append(sq)
+
+            f += df
+            r += dr
+
+    for sq in removed:
+        if sq is not None:
+            board.remove_piece_at(sq)
+
+    st.session_state.power_used = True
+
+    st.session_state.last_power = (
+        CHARACTERS[character][1]
+    )
+
+    st.session_state.log.append(
+        f"{CHARACTERS[character][1]}: "
+        f"{len(removed)} piece(s) removed."
+    )
+
+    st.session_state.selected_square = None
+
+    if character == "Naruto Uzumaki":
+        st.session_state.shadow_clone = True
+        st.session_state.message = (
+            "SHADOW CLONE ACTIVATED! Make your move."
+        )
+        return
+
+    if board.is_game_over():
+        return
+
+    board.turn = chess.BLACK
+    stockfish_turn()
+
+
+# ---------- SIDEBAR ----------
+with st.sidebar:
+
+    st.header("🎮 Arena setup")
+
+    character_choice = st.selectbox(
+        "Choose your anime character",
+        list(CHARACTERS.keys()),
+        index=list(CHARACTERS).index(
+            st.session_state.character
+        )
+    )
+
+    enemy_count = st.slider(
+        "Stockfish pieces (including king)",
+        1, 16,
+        st.session_state.enemy_count
+    )
+
+    st.caption(
+        "Stockfish always keeps its king."
+    )
+
+    if st.button(
+        "⚔️ Start new match",
+        use_container_width=True
+    ):
+        new_game(character_choice, enemy_count)
+        st.rerun()
 
     st.divider()
-    st.markdown("### 📜 Battle Log")
-    for entry in st.session_state.battle_log[:8]:
-        st.markdown(f"- {entry}")
+
+    emoji, power_name, power_desc = CHARACTERS[
+        st.session_state.character
+    ]
+
+    st.markdown(
+        f"### {emoji} {st.session_state.character}"
+    )
+
+    st.markdown(f"**{power_name}**")
+    st.write(power_desc)
+
+    st.caption("One ability per match.")
+
+    if st.button(
+        "↻ Restart current match",
+        use_container_width=True
+    ):
+        new_game(
+            st.session_state.character,
+            st.session_state.enemy_count
+        )
+        st.rerun()
+
+
+# ---------- MAIN LAYOUT ----------
+board = st.session_state.board
+
+left, right = st.columns([1.45, 1], gap="large")
+
+
+# ---------- CHESSBOARD ----------
+with left:
+
+    st.subheader("♟️ THE BATTLEFIELD")
+
+    st.caption(
+        "Select your piece, then select its destination."
+    )
+
+    for rank in range(7, -1, -1):
+
+        row = st.columns(8, gap="small")
+
+        for file_idx in range(8):
+
+            sq = chess.square(file_idx, rank)
+            piece = board.piece_at(sq)
+
+            square_name = chess.square_name(sq)
+
+            if piece:
+
+                if piece.color == chess.WHITE:
+
+                    label = (
+                        CHARACTERS[
+                            st.session_state.character
+                        ][0]
+                        + "\n"
+                        + PIECES[piece.piece_type]
+                    )
+
+                else:
+                    label = BLACK_PIECES[
+                        piece.piece_type
+                    ]
+
+            else:
+                label = "·"
+
+            label += "\n" + square_name
+
+            with row[file_idx]:
+
+                if st.button(
+                    label,
+                    key=f"square_{square_name}",
+                    use_container_width=True
+                ):
+
+                    if (
+                        board.turn != chess.WHITE
+                        or board.is_game_over()
+                    ):
+                        st.session_state.message = (
+                            "Wait for your turn."
+                        )
+
+                    elif (
+                        piece
+                        and piece.color == chess.WHITE
+                    ):
+                        st.session_state.selected_square = sq
+
+                    elif (
+                        st.session_state.selected_square
+                        is not None
+                    ):
+
+                        from_sq = (
+                            st.session_state.selected_square
+                        )
+
+                        moves = [
+                            m for m in board.legal_moves
+                            if m.from_square == from_sq
+                            and m.to_square == sq
+                        ]
+
+                        if moves:
+
+                            chosen_move = next(
+                                (
+                                    m for m in moves
+                                    if m.promotion == chess.QUEEN
+                                ),
+                                moves[0]
+                            )
+
+                            finish_player_turn(chosen_move)
+
+                        else:
+                            st.session_state.message = (
+                                "Illegal move."
+                            )
+
+                    st.rerun()
+
+    if (
+        st.session_state.selected_square is not None
+        and board.turn == chess.WHITE
+    ):
+
+        possible = [
+            chess.square_name(m.to_square)
+            for m in board.legal_moves
+            if m.from_square ==
+            st.session_state.selected_square
+        ]
+
+        if possible:
+            st.info(
+                "Legal destinations: "
+                + ", ".join(possible)
+            )
+
+
+# ---------- POWER ARENA ----------
+with right:
+
+    st.subheader("✨ POWER ARENA")
+
+    if board.is_checkmate():
+
+        st.success(
+            "CHECKMATE — "
+            + (
+                "Stockfish wins!"
+                if board.turn == chess.WHITE
+                else "YOU WIN!"
+            )
+        )
+
+    elif (
+        board.is_stalemate()
+        or board.is_insufficient_material()
+    ):
+        st.info("DRAW")
+
+    elif board.is_check():
+        st.warning("CHECK!")
+
+    else:
+        st.info(st.session_state.message)
+
+    st.markdown(
+        '<div class="panel">',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("**YOUR SPECIAL ABILITY**")
+
+    if st.session_state.power_used:
+
+        st.caption(
+            "Used: " + st.session_state.last_power
+        )
+
+    elif (
+        board.turn != chess.WHITE
+        or board.is_game_over()
+    ):
+
+        st.caption("Available on your turn.")
+
+    else:
+
+        character = st.session_state.character
+
+        if character in (
+            "Gojo Satoru",
+            "Sasuke Uchiha"
+        ):
+
+            file_choice = st.selectbox(
+                "Choose a file",
+                list("abcdefgh"),
+                key="power_file"
+            )
+
+            if st.button(
+                "🔮 Activate " + power_name,
+                use_container_width=True
+            ):
+
+                use_power(axis=file_choice)
+                st.rerun()
+
+        elif character == "Ichigo Kurosaki":
+
+            rank_choice = st.selectbox(
+                "Choose a rank",
+                [str(x) for x in range(1, 9)],
+                key="power_rank"
+            )
+
+            if st.button(
+                "⚔️ Activate Getsuga Tensho",
+                use_container_width=True
+            ):
+
+                use_power(axis=rank_choice)
+                st.rerun()
+
+        elif character in (
+            "Monkey D. Luffy",
+            "Tanjiro Kamado"
+        ):
+
+            enemy_squares = [
+                sq for sq, p in board.piece_map().items()
+                if p.color == chess.BLACK
+                and p.piece_type != chess.KING
+            ]
+
+            if character == "Tanjiro Kamado":
+
+                king_sq = board.king(chess.WHITE)
+
+                enemy_squares = [
+                    sq for sq in enemy_squares
+                    if max(
+                        abs(
+                            chess.square_file(sq)
+                            - chess.square_file(king_sq)
+                        ),
+                        abs(
+                            chess.square_rank(sq)
+                            - chess.square_rank(king_sq)
+                        )
+                    ) <= 2
+                ]
+
+            if enemy_squares:
+
+                target = st.selectbox(
+                    "Choose an enemy piece",
+                    enemy_squares,
+                    format_func=lambda sq: (
+                        f"{chess.square_name(sq)} — "
+                        f"{NAMES[board.piece_at(sq).piece_type]}"
+                    ),
+                    key="power_target"
+                )
+
+                if st.button(
+                    "💥 Activate " + power_name,
+                    use_container_width=True
+                ):
+
+                    use_power(target=target)
+                    st.rerun()
+
+            else:
+                st.caption("No valid targets.")
+
+        elif character == "Ryomen Sukuna":
+
+            origin = st.selectbox(
+                "Attack starts from",
+                [
+                    chess.square_name(s)
+                    for s in chess.SQUARES
+                ],
+                index=chess.SQUARE_NAMES.index("d4"),
+                key="sukuna_origin"
+            )
+
+            direction_label = st.selectbox(
+                "Diagonal direction",
+                [
+                    "↗ Up-right",
+                    "↖ Up-left",
+                    "↘ Down-right",
+                    "↙ Down-left"
+                ]
+            )
+
+            direction_map = {
+                "↗ Up-right": (1, 1),
+                "↖ Up-left": (-1, 1),
+                "↘ Down-right": (1, -1),
+                "↙ Down-left": (-1, -1)
+            }
+
+            if st.button(
+                "👹 Activate Dismantle",
+                use_container_width=True
+            ):
+
+                use_power(
+                    target=chess.parse_square(origin),
+                    direction=direction_map[direction_label]
+                )
+
+                st.rerun()
+
+        elif character == "Naruto Uzumaki":
+
+            if st.button(
+                "🍥 Activate Shadow Clone",
+                use_container_width=True
+            ):
+
+                use_power()
+                st.rerun()
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+    # ---------- MATCH STATS ----------
+    st.markdown(
+        '<div class="panel">',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("**📊 MATCH STATUS**")
+
+    white_total = sum(
+        1 for p in board.piece_map().values()
+        if p.color == chess.WHITE
+    )
+
+    black_total = sum(
+        1 for p in board.piece_map().values()
+        if p.color == chess.BLACK
+    )
+
+    a, b = st.columns(2)
+
+    a.metric("Your pieces", white_total)
+    b.metric("Stockfish pieces", black_total)
+
+    st.write(
+        "**Engine:** Stockfish (maximum available settings)"
+    )
+
+    st.write(
+        "**Turn:** "
+        + ("You" if board.turn == chess.WHITE else "Stockfish")
+    )
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# ---------- MOVE HISTORY ----------
+st.subheader("📜 MATCH HISTORY")
+
+if st.session_state.log:
+
+    st.code(
+        "\n".join(st.session_state.log[-18:]),
+        language="text"
+    )
+
+else:
+    st.caption("Your moves will appear here.")
+
+st.caption(
+    "Anime powers are fantasy game mechanics. "
+    "Kings cannot be removed."
+)
