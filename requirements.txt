@@ -1,3 +1,2 @@
-
-streamlit>=1.38
-python-chess>=1.999
+streamlit>=1.40
+chess>=1.10
